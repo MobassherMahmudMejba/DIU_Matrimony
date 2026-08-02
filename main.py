@@ -16,7 +16,35 @@ def create_connection():
     except Error as e:
         print(f"[-] Error while connecting to MySQL: {e}")
         return None
+def register_user(connection):
+    print("\n--- 📝 User Registration ---")
+    name = input("Name: ")
+    student_id = input("Student ID (e.g., 024-xxx-xxx): ")
+    department = input("Department (e.g., Software Engineering): ")
+    batch = input("Batch (e.g., 45): ")
+    gender = input("Gender: ")
+    print("Write a short bio about your lifestyle (e.g., Sleep schedule, hobbies, preferences)")
+    lifestyle_bio = input("Lifestyle Bio: ")
 
+    try:
+        cursor = connection.cursor()
+        # SQL Insert Query
+        sql = """
+        INSERT INTO users (name, student_id, department, batch, gender, lifestyle_bio)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        """
+        val = (name, student_id, department, batch, gender, lifestyle_bio)
+        
+        cursor.execute(sql, val)
+        connection.commit()  # ডাটাবেসে চেঞ্জ সেভ করা
+        print(f"\n[+] Registration successful! Welcome to DIU Matrimony, {name}.")
+        
+    except Error as e:
+        print(f"\n[-] Registration failed. (Error: {e})")
+        print("Hint: Check if the Student ID is already registered (It must be UNIQUE).")
+    finally:
+        if 'cursor' in locals() and cursor is not None:
+            cursor.close()
 def main():
     print("="*40)
     print("   Welcome to DIU Matrimony System   ")
@@ -35,7 +63,8 @@ def main():
             choice = input("Press (1/2/3): ")
             
             if choice == '1':
-                print("[*] Registration system coming soon...")
+                if choice == '1':
+                 register_user(db_connection)
             elif choice == '2':
                 print("[*] Login system coming soon...")
             elif choice == '3':
