@@ -89,27 +89,62 @@ def login_user(connection):
 def show_matches(connection, current_user):
     print("\n--- 💖 Suggested Matches ---")
     
-    # login_user এর কুয়েরি অনুযায়ী current_user[4] হলো জেন্ডার
     raw_gender = str(current_user[4])
     user_gender = raw_gender.strip().lower()
     target_gender = "female" if user_gender == "male" else "male"
     
+    # সাব-মেনু: ফিল্টার অপশন
+    print("1. View ALL Matches")
+    print("2. Filter by Home Town")
+    print("3. Filter by Batch")
+    print("4. Filter by Department")
+    print("5. Filter by Batch AND Home Town")
+    
+    filter_choice = input("Choose an option (1-5): ")
+    
+    # বেসিক SQL Query
+    sql = "SELECT name, department, batch, hometown, lifestyle_bio FROM users WHERE LOWER(TRIM(gender)) = %s"
+    params = [target_gender] # প্যারামিটার লিস্ট
+    
+    if filter_choice == '2':
+        city = input("Enter Home Town to search (e.g., Noakhali): ")
+        sql += " AND LOWER(TRIM(hometown)) = %s"
+        params.append(city.strip().lower())
+        
+    elif filter_choice == '3':
+        batch_no = input("Enter Batch to search (e.g., 45): ")
+        sql += " AND TRIM(batch) = %s"
+        params.append(batch_no.strip())
+        
+    elif filter_choice == '4':
+        dept = input("Enter Department to search (e.g., SWE): ")
+        sql += " AND LOWER(TRIM(department)) = %s"
+        params.append(dept.strip().lower())
+        
+    elif filter_choice == '5':
+        batch_no = input("Enter Batch to search (e.g., 45): ")
+        city = input("Enter Home Town to search (e.g., Noakhali): ")
+        # দুটোর জন্যই AND কন্ডিশন যোগ করছি
+        sql += " AND TRIM(batch) = %s AND LOWER(TRIM(hometown)) = %s"
+        params.extend([batch_no.strip(), city.strip().lower()])
+        
+    elif filter_choice != '1':
+        print("[-] Invalid choice. Showing all matches by default.")
+        
     try:
         cursor = connection.cursor()
-        # এখানে hometown-ও ডাটাবেস থেকে নিয়ে আসছি
-        sql = "SELECT name, department, batch, hometown, lifestyle_bio FROM users WHERE LOWER(TRIM(gender)) = %s"
-        cursor.execute(sql, (target_gender,))
+        cursor.execute(sql, tuple(params))
         
         matches = cursor.fetchall()
         
         if matches:
-            print(f"\nFound {len(matches)} potential match(es) for you:\n")
+            print(f"\nFound {len(matches)} potential match(es):\n")
             for idx, match in enumerate(matches, 1):
                 print(f"[{idx}] Name: {match[0]} | Dept: {match[1]} | Batch: {match[2]} | Home Town: {match[3]}")
                 print(f"    Bio: {match[4]}")
                 print("-" * 30)
         else:
-            print("\nNo matches found at the moment. Check back later!")
+            print("\nNo matches found with the given criteria. Check back later!")
             
     except Error as e:
         print(f"[-] Error fetching matches: {e}")
