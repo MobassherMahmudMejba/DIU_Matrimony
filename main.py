@@ -20,65 +20,127 @@ def register_user(connection):
     print("\n--- 📝 User Registration ---")
     name = input("Name: ")
     student_id = input("Student ID (e.g., 024-xxx-xxx): ")
+    password = input("Password: ")
     department = input("Department (e.g., Software Engineering): ")
     batch = input("Batch (e.g., 45): ")
-    gender = input("Gender: ")
+    
+    # জেন্ডার ইনপুটের জন্য লুপ (m বা f ছাড়া অন্য কিছু দিলে আবার চাইবে)
+    while True:
+        g_input = input("Gender (Press 'm' for Male, 'f' for Female): ").strip().lower()
+        if g_input == 'm':
+            gender = "Male"
+            break
+        elif g_input == 'f':
+            gender = "Female"
+            break
+        else:
+            print("[-] Invalid input! Please press 'm' or 'f'.")
+            
+    hometown = input("Home Town (e.g., Noakhali): ")
     print("Write a short bio about your lifestyle (e.g., Sleep schedule, hobbies, preferences)")
     lifestyle_bio = input("Lifestyle Bio: ")
 
     try:
         cursor = connection.cursor()
-        # SQL Insert Query
         sql = """
-        INSERT INTO users (name, student_id, department, batch, gender, lifestyle_bio)
-        VALUES (%s, %s, %s, %s, %s, %s)
+        INSERT INTO users (name, student_id, password, department, batch, gender, hometown, lifestyle_bio)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         """
-        val = (name, student_id, department, batch, gender, lifestyle_bio)
+        val = (name, student_id, password, department, batch, gender, hometown, lifestyle_bio)
         
         cursor.execute(sql, val)
-        connection.commit()  # ডাটাবেসে চেঞ্জ সেভ করা
+        connection.commit()
         print(f"\n[+] Registration successful! Welcome to DIU Matrimony, {name}.")
         
     except Error as e:
         print(f"\n[-] Registration failed. (Error: {e})")
-        print("Hint: Check if the Student ID is already registered (It must be UNIQUE).")
+        print("Hint: Check if the Student ID is already registered.")
     finally:
         if 'cursor' in locals() and cursor is not None:
             cursor.close()
 
 def login_user(connection):
     print("\n--- 🔐 User Login ---")
-    student_id = input("Enter your Student ID to login: ")
+    student_id = input("Enter your Student ID: ")
+    password = input("Enter your Password: ")
     
     try:
         cursor = connection.cursor()
-        # Student ID দিয়ে ইউজারকে খোঁজার SQL Query
-        sql = "SELECT * FROM users WHERE student_id = %s"
-        cursor.execute(sql, (student_id,))
+        # নির্দিষ্ট ফিল্ড ফেচ করছি যাতে ইনডেক্স বুঝতে সুবিধা হয়
+        sql = "SELECT name, student_id, department, batch, gender, hometown, lifestyle_bio FROM users WHERE student_id = %s AND password = %s"
+        cursor.execute(sql, (student_id, password))
         
-        # fetchone() দিয়ে প্রথম ম্যাচ হওয়া ডেটাটি নিয়ে আসা হবে
         user = cursor.fetchone()
         
         if user:
-            print(f"\n[+] Login successful! Welcome back, {user[1]}.")
+            print(f"\n[+] Login successful! Welcome back, {user[0]}.")
             print("\n--- Your Profile ---")
-            print(f"Name: {user[1]}")
-            print(f"Student ID: {user[2]}")
-            print(f"Department: {user[3]}")
-            print(f"Batch: {user[4]}")
-            print(f"Gender: {user[5]}")
+            print(f"Name: {user[0]}")
+            print(f"Student ID: {user[1]}")
+            print(f"Department: {user[2]}")
+            print(f"Batch: {user[3]}")
+            print(f"Gender: {user[4]}")
+            print(f"Home Town: {user[5]}")
             print(f"Lifestyle Bio: {user[6]}")
             print("--------------------")
             
-            # পরবর্তীতে আমরা এখানে লগইন করা ইউজারের জন্য নতুন সাব-মেনু (যেমন: Search Matches) যোগ করব
+            user_dashboard(connection, user)
+            
         else:
-            print("\n[-] User not found. Please check your Student ID or register first.")
+            print("\n[-] Invalid Student ID or Password! Please try again.")
             
     except Error as e:
         print(f"\n[-] Login error. (Error: {e})")
     finally:
         if 'cursor' in locals() and cursor is not None:
             cursor.close()
+def show_matches(connection, current_user):
+    print("\n--- 💖 Suggested Matches ---")
+    
+    # login_user এর কুয়েরি অনুযায়ী current_user[4] হলো জেন্ডার
+    raw_gender = str(current_user[4])
+    user_gender = raw_gender.strip().lower()
+    target_gender = "female" if user_gender == "male" else "male"
+    
+    try:
+        cursor = connection.cursor()
+        # এখানে hometown-ও ডাটাবেস থেকে নিয়ে আসছি
+        sql = "SELECT name, department, batch, hometown, lifestyle_bio FROM users WHERE LOWER(TRIM(gender)) = %s"
+        cursor.execute(sql, (target_gender,))
+        
+        matches = cursor.fetchall()
+        
+        if matches:
+            print(f"\nFound {len(matches)} potential match(es) for you:\n")
+            for idx, match in enumerate(matches, 1):
+                print(f"[{idx}] Name: {match[0]} | Dept: {match[1]} | Batch: {match[2]} | Home Town: {match[3]}")
+                print(f"    Bio: {match[4]}")
+                print("-" * 30)
+        else:
+            print("\nNo matches found at the moment. Check back later!")
+            
+    except Error as e:
+        print(f"[-] Error fetching matches: {e}")
+    finally:
+        if 'cursor' in locals() and cursor is not None:
+            cursor.close()
+
+def user_dashboard(connection, current_user):
+    while True:
+        # current_user[0] হলো নাম
+        print(f"\n=== 🏠 Welcome to your Dashboard, {current_user[0]} ===")
+        print("1. View Matches")
+        print("2. Logout")
+        
+        choice = input("Enter your choice (1-2): ")
+        
+        if choice == '1':
+            show_matches(connection, current_user)
+        elif choice == '2':
+            print(f"Logging out... See you soon, {current_user[0]}!")
+            break
+        else:
+            print("[-] Invalid choice. Please try again.")
 def main():
     print("="*40)
     print("   Welcome to DIU Matrimony System   ")
@@ -97,18 +159,16 @@ def main():
             choice = input("Press (1/2/3): ")
             
             if choice == '1':
-                if choice == '1':
-                 register_user(db_connection)
+                register_user(db_connection)
             elif choice == '2':
-                print("[*] Login system coming soon...")
+                login_user(db_connection)  # <-- এখানে লগইন ফাংশনটি বসানো হলো
             elif choice == '3':
                 print("Thank you for using DIU Matrimony System. Goodbye!")
-                break  # লুপ ভেঙে বের হয়ে যাবে
+                break  # লুপ ভেঙে বের হয়ে যাবে
             else:
-                print("[-] ভুল ইনপুট! দয়া করে 1, 2, অথবা 3 নির্বাচন করুন।")
+                print("[-] ভুল ইনপুট! দয়া করে 1, 2, অথবা 3 নির্বাচন করুন।")
         
         db_connection.close()
         print("[+] Connection closed automatically.")
-
 if __name__ == "__main__":
-    main()
+    main() 
