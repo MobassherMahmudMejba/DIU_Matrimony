@@ -45,6 +45,40 @@ def register_user(connection):
     finally:
         if 'cursor' in locals() and cursor is not None:
             cursor.close()
+
+def login_user(connection):
+    print("\n--- 🔐 User Login ---")
+    student_id = input("Enter your Student ID to login: ")
+    
+    try:
+        cursor = connection.cursor()
+        # Student ID দিয়ে ইউজারকে খোঁজার SQL Query
+        sql = "SELECT * FROM users WHERE student_id = %s"
+        cursor.execute(sql, (student_id,))
+        
+        # fetchone() দিয়ে প্রথম ম্যাচ হওয়া ডেটাটি নিয়ে আসা হবে
+        user = cursor.fetchone()
+        
+        if user:
+            print(f"\n[+] Login successful! Welcome back, {user[1]}.")
+            print("\n--- Your Profile ---")
+            print(f"Name: {user[1]}")
+            print(f"Student ID: {user[2]}")
+            print(f"Department: {user[3]}")
+            print(f"Batch: {user[4]}")
+            print(f"Gender: {user[5]}")
+            print(f"Lifestyle Bio: {user[6]}")
+            print("--------------------")
+            
+            # পরবর্তীতে আমরা এখানে লগইন করা ইউজারের জন্য নতুন সাব-মেনু (যেমন: Search Matches) যোগ করব
+        else:
+            print("\n[-] User not found. Please check your Student ID or register first.")
+            
+    except Error as e:
+        print(f"\n[-] Login error. (Error: {e})")
+    finally:
+        if 'cursor' in locals() and cursor is not None:
+            cursor.close()
 def main():
     print("="*40)
     print("   Welcome to DIU Matrimony System   ")
