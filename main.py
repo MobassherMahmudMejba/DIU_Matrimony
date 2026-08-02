@@ -74,15 +74,7 @@ def login_user(connection):
         
         if user:
             print(f"\n[+] Login successful! Welcome back, {user[0]}.")
-            print("\n--- Your Profile ---")
-            print(f"Name: {user[0]}")
-            print(f"Student ID: {user[1]}")
-            print(f"Department: {user[2]}")
-            print(f"Batch: {user[3]}")
-            print(f"Gender: {user[4]}")
-            print(f"Home Town: {user[5]}")
-            print(f"Lifestyle Bio: {user[6]}")
-            print("--------------------")
+          
             
             user_dashboard(connection, user)
             
@@ -125,22 +117,104 @@ def show_matches(connection, current_user):
         if 'cursor' in locals() and cursor is not None:
             cursor.close()
 
-def user_dashboard(connection, current_user):
-    while True:
-        # current_user[0] হলো নাম
-        print(f"\n=== 🏠 Welcome to your Dashboard, {current_user[0]} ===")
-        print("1. View Matches")
-        print("2. Logout")
+def view_profile(connection, student_id):
+    print("\n--- 👤 Your Profile ---")
+    try:
+        cursor = connection.cursor()
+        # ডাটাবেস থেকে ইউজারের আপডেট করা লেটেস্ট ডেটা নিয়ে আসছি
+        sql = "SELECT name, student_id, department, batch, gender, hometown, lifestyle_bio FROM users WHERE student_id = %s"
+        cursor.execute(sql, (student_id,))
         
-        choice = input("Enter your choice (1-2): ")
+        user = cursor.fetchone()
+        
+        if user:
+            print(f"Name: {user[0]}")
+            print(f"Student ID: {user[1]}")
+            print(f"Department: {user[2]}")
+            print(f"Batch: {user[3]}")
+            print(f"Gender: {user[4]}")
+            print(f"Home Town: {user[5]}")
+            print(f"Lifestyle Bio: {user[6]}")
+            print("------------------------")
+        else:
+            print("[-] Profile not found!")
+            
+    except Error as e:
+        print(f"[-] Error fetching profile: {e}")
+    finally:
+        if 'cursor' in locals() and cursor is not None:
+            cursor.close()
+def update_profile(connection, current_user):
+    # current_user[1] হলো student_id (যেহেতু login এর সময় এটি ২য় পজিশনে ফেচ করা হয়েছিল)
+    student_id = current_user[1] 
+    
+    print("\n--- 🛠️ Update Profile ---")
+    print("1. Update Password")
+    print("2. Update Home Town")
+    print("3. Update Lifestyle Bio")
+    print("4. Go Back")
+    
+    choice = input("What would you like to update? (1-4): ")
+    
+    if choice == '4':
+        return
+
+    try:
+        cursor = connection.cursor()
         
         if choice == '1':
-            show_matches(connection, current_user)
+            new_val = input("Enter new Password: ")
+            sql = "UPDATE users SET password = %s WHERE student_id = %s"
+            cursor.execute(sql, (new_val, student_id))
+            print("\n[+] Password updated successfully!")
+            
         elif choice == '2':
+            new_val = input("Enter new Home Town: ")
+            sql = "UPDATE users SET hometown = %s WHERE student_id = %s"
+            cursor.execute(sql, (new_val, student_id))
+            print("\n[+] Home Town updated successfully!")
+            
+        elif choice == '3':
+            new_val = input("Enter new Lifestyle Bio: ")
+            sql = "UPDATE users SET lifestyle_bio = %s WHERE student_id = %s"
+            cursor.execute(sql, (new_val, student_id))
+            print("\n[+] Lifestyle Bio updated successfully!")
+            
+        else:
+            print("\n[-] Invalid choice.")
+            return
+            
+        connection.commit()
+        
+    except Error as e:
+        print(f"\n[-] Failed to update profile: {e}")
+    finally:
+        if 'cursor' in locals() and cursor is not None:
+            cursor.close()
+def user_dashboard(connection, current_user):
+    student_id = current_user[1] # ইউজারের আইডিটা আলাদা করে রাখলাম
+    
+    while True:
+        print(f"\n=== 🏠 Welcome to your Dashboard, {current_user[0]} ===")
+        print("1. View Profile")
+        print("2. View Matches")
+        print("3. Update Profile")
+        print("4. Logout")
+        
+        choice = input("Enter your choice (1-4): ")
+        
+        if choice == '1':
+            view_profile(connection, student_id)
+        elif choice == '2':
+            show_matches(connection, current_user)
+        elif choice == '3':
+            update_profile(connection, current_user)
+        elif choice == '4':
             print(f"Logging out... See you soon, {current_user[0]}!")
             break
         else:
             print("[-] Invalid choice. Please try again.")
+
 def main():
     print("="*40)
     print("   Welcome to DIU Matrimony System   ")
