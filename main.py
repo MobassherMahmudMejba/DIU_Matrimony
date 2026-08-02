@@ -2,6 +2,36 @@ import mysql.connector
 import hashlib
 import difflib
 from mysql.connector import Error
+from datetime import datetime
+
+def calculate_university_time(student_id):
+    """
+    স্টুডেন্ট আইডি (যেমন: 252-35-316) থেকে Batch Initial (252) আলাদা করে 
+    অ্যাডমিশন ইয়ার, ইনটেক এবং ইউনিভার্সিটিতে কাটানো সময় বের করবে।
+    """
+    parts = student_id.split('-')
+    if len(parts) >= 1:
+        batch_initial = parts[0].strip()
+        
+        # ব্যাচ ইনিশিয়াল ৩ ডিজিটের নাম্বার কিনা তা চেক করা
+        if len(batch_initial) == 3 and batch_initial.isdigit():
+            # প্রথম ২ ডিজিট ইয়ার (25 -> 2025)
+            admission_year = 2000 + int(batch_initial[:2])
+            
+            # ৩য় ডিজিট ইনটেক (1, 2, or 3)
+            intake_code = int(batch_initial[2])
+            intakes = {1: "1st (Spring)", 2: "2nd (Summer)", 3: "3rd (Fall)"}
+            intake_str = intakes.get(intake_code, f"{intake_code}th")
+            
+            # বর্তমান সময় অনুযায়ী ইউনিভার্সিটিতে কত বছর হলো তার হিসাব
+            current_year = datetime.now().year
+            years_passed = current_year - admission_year
+            
+            time_status = f"{years_passed} year(s)" if years_passed > 0 else "Less than a year (Fresher)"
+            
+            return f"Initial: {batch_initial} | Admitted: {admission_year}, {intake_str} | Time in Uni: {time_status}"
+            
+    return "Invalid ID Format"
 
 def hash_password(password):
     return hashlib.sha256(password.encode()).hexdigest()
@@ -128,7 +158,6 @@ def show_matches(connection, current_user):
     user_gender = raw_gender.strip().lower()
     target_gender = "female" if user_gender == "male" else "male"
     
-    # ইউজারের নিজের বায়ো (AI Match এর জন্য লাগবে)
     current_user_bio = str(current_user[6])
     
     print("1. View ALL Matches")
@@ -141,11 +170,11 @@ def show_matches(connection, current_user):
     
     filter_choice = input("Choose an option (1-7): ")
     
-    # যদি ইউজার 7 চাপে, তবে সাথে সাথে ফাংশন থেকে বের হয়ে ড্যাশবোর্ডে চলে যাবে
     if filter_choice == '7':
         return
     
-    sql = "SELECT name, department, batch, hometown, lifestyle_bio FROM users WHERE LOWER(TRIM(gender)) = %s"
+    # কোয়েরিতে student_id যুক্ত করা হয়েছে
+    sql = "SELECT name, student_id, department, batch, hometown, lifestyle_bio FROM users WHERE LOWER(TRIM(gender)) = %s"
     params = [target_gender]
     
     is_ai_match = False
@@ -155,7 +184,7 @@ def show_matches(connection, current_user):
         sql += " AND LOWER(TRIM(hometown)) = %s"
         params.append(city.strip().lower())
     elif filter_choice == '3':
-        batch_no = input("Enter Batch to search (e.g., 45): ")
+        batch_no = input("Enter Department Batch to search (e.g., 45): ")
         sql += " AND TRIM(batch) = %s"
         params.append(batch_no.strip())
     elif filter_choice == '4':
@@ -163,7 +192,7 @@ def show_matches(connection, current_user):
         sql += " AND LOWER(TRIM(department)) = %s"
         params.append(dept.strip().lower())
     elif filter_choice == '5':
-        batch_no = input("Enter Batch to search (e.g., 45): ")
+        batch_no = input("Enter Department Batch to search (e.g., 45): ")
         city = input("Enter Home Town to search (e.g., Noakhali): ")
         sql += " AND TRIM(batch) = %s AND LOWER(TRIM(hometown)) = %s"
         params.extend([batch_no.strip(), city.strip().lower()])
@@ -171,7 +200,7 @@ def show_matches(connection, current_user):
         is_ai_match = True
         print("\n[🧠] Calculating AI Match Scores based on lifestyle bio...")
     elif filter_choice == '1':
-        pass # View ALL Matches এর জন্য এক্সট্রা কোন কুয়েরি ফিল্টার লাগবে না
+        pass 
     else:
         print("\n[-] Invalid choice. Returning to Dashboard...")
         return
@@ -184,32 +213,33 @@ def show_matches(connection, current_user):
         
         if matches:
             if is_ai_match:
-                # স্কোরের ভিত্তিতে ম্যাচগুলোকে সাজানো হচ্ছে (Highest Score First)
                 scored_matches = []
                 for match in matches:
-                    target_bio = match[4]
+                    target_bio = match[5] # Index 5 is lifestyle_bio now
                     score = calculate_match_score(current_user_bio, target_bio)
                     scored_matches.append((score, match))
                 
-                # Sort descending by score
                 scored_matches.sort(key=lambda x: x[0], reverse=True)
                 
                 print(f"\nFound {len(scored_matches)} potential AI match(es):\n")
                 for idx, (score, match) in enumerate(scored_matches, 1):
-                    # শুধু 10% এর ওপর মিল থাকলেই ভালো ম্যাচ হিসেবে ধরব
                     match_quality = "🔥 High Match" if score > 40 else "👍 Good Match" if score > 20 else "💡 Low Match"
+                    uni_time = calculate_university_time(match[1]) # Index 1 is student_id
                     
                     print(f"[{idx}] {match_quality} | Score: {score}%")
-                    print(f"    Name: {match[0]} | Dept: {match[1]} | Batch: {match[2]} | Home Town: {match[3]}")
-                    print(f"    Bio: {match[4]}")
-                    print("-" * 45)
+                    print(f"    Name: {match[0]} | Dept: {match[2]} | Dept Batch: {match[3]} | Home Town: {match[4]}")
+                    print(f"    Varsity Timeline: {uni_time}")
+                    print(f"    Bio: {match[5]}")
+                    print("-" * 50)
             else:
-                # রেগুলার ফিল্টার ভিউ
                 print(f"\nFound {len(matches)} potential match(es):\n")
                 for idx, match in enumerate(matches, 1):
-                    print(f"[{idx}] Name: {match[0]} | Dept: {match[1]} | Batch: {match[2]} | Home Town: {match[3]}")
-                    print(f"    Bio: {match[4]}")
-                    print("-" * 30)
+                    uni_time = calculate_university_time(match[1]) # Index 1 is student_id
+                    
+                    print(f"[{idx}] Name: {match[0]} | Dept: {match[2]} | Dept Batch: {match[3]} | Home Town: {match[4]}")
+                    print(f"    Varsity Timeline: {uni_time}")
+                    print(f"    Bio: {match[5]}")
+                    print("-" * 50)
         else:
             print("\nNo matches found with the given criteria. Check back later!")
             
@@ -217,7 +247,7 @@ def show_matches(connection, current_user):
         print(f"[-] Error fetching matches: {e}")
     finally:
         if 'cursor' in locals() and cursor is not None:
-            cursor.close()
+            cursor.close()1
 
 def view_profile(connection, student_id):
     print("\n--- 👤 Your Profile ---")
@@ -229,10 +259,13 @@ def view_profile(connection, student_id):
         user = cursor.fetchone()
         
         if user:
+            uni_time = calculate_university_time(user[1])
+            
             print(f"Name: {user[0]}")
             print(f"Student ID: {user[1]}")
+            print(f"University Timeline: {uni_time}") # নতুন লাইন অ্যাড করা হলো
             print(f"Department: {user[2]}")
-            print(f"Batch: {user[3]}")
+            print(f"Dept Batch: {user[3]}")
             print(f"Gender: {user[4]}")
             print(f"Home Town: {user[5]}")
             print(f"Lifestyle Bio: {user[6]}")
