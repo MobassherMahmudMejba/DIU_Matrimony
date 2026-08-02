@@ -1,5 +1,18 @@
 import mysql.connector
+import hashlib
+import difflib
 from mysql.connector import Error
+
+def hash_password(password):
+    return hashlib.sha256(password.encode()).hexdigest()
+
+def calculate_match_score(bio1, bio2):
+    """দুটি বায়োর মধ্যে টেক্সট সিমিলারিটি চেক করে শতকরা (Percentage) স্কোর রিটার্ন করবে।"""
+    if not bio1 or not bio2:
+        return 0.0
+    # SequenceMatcher দিয়ে দুটি স্ট্রিংয়ের মিল বের করা হচ্ছে
+    similarity = difflib.SequenceMatcher(None, bio1.lower(), bio2.lower()).ratio()
+    return round(similarity * 100, 2)
 
 def create_connection():
     """Establish and return a database connection."""
@@ -16,15 +29,21 @@ def create_connection():
     except Error as e:
         print(f"[-] Error while connecting to MySQL: {e}")
         return None
+
 def register_user(connection):
     print("\n--- 📝 User Registration ---")
-    name = input("Name: ")
+    
+    # প্রথম ইনপুটেই ব্যাক করার অপশন
+    name = input("Name (or type 'b' to go back): ")
+    if name.strip().lower() == 'b':
+        return
+        
     student_id = input("Student ID (e.g., 024-xxx-xxx): ")
     password = input("Password: ")
     department = input("Department (e.g., Software Engineering): ")
     batch = input("Batch (e.g., 45): ")
     
-    # জেন্ডার ইনপুটের জন্য লুপ (m বা f ছাড়া অন্য কিছু দিলে আবার চাইবে)
+    # জেন্ডার ইনপুটের জন্য লুপ
     while True:
         g_input = input("Gender (Press 'm' for Male, 'f' for Female): ").strip().lower()
         if g_input == 'm':
@@ -37,8 +56,20 @@ def register_user(connection):
             print("[-] Invalid input! Please press 'm' or 'f'.")
             
     hometown = input("Home Town (e.g., Noakhali): ")
-    print("Write a short bio about your lifestyle (e.g., Sleep schedule, hobbies, preferences)")
-    lifestyle_bio = input("Lifestyle Bio: ")
+    
+    # --- নতুন আপডেটেড বায়ো ইনপুট সেকশন ---
+    print("\n--- 📝 Lifestyle & Preferences (For Better AI Match) ---")
+    print("Please answer these briefly to help us find the best match for you:")
+    
+    sleep_habit = input("1. Sleep Schedule (e.g., Sleep at 10 PM, wake up at 5 AM): ")
+    hobbies = input("2. Hobbies & Interests (e.g., Competitive programming, watching Anime): ")
+    food_pref = input("3. Food Preferences (e.g., Oats, Masala Tea, Chickpeas): ")
+    career_goal = input("4. Future Goals (e.g., Data Science, Cyber Security, AI): ")
+    
+    # সব উত্তর একসাথে জুড়ে একটি বিস্তারিত বায়ো তৈরি করা হচ্ছে
+    lifestyle_bio = f"Sleep: {sleep_habit} | Hobbies: {hobbies} | Food: {food_pref} | Goals: {career_goal}"
+
+    hashed_password = hash_password(password)
 
     try:
         cursor = connection.cursor()
@@ -46,7 +77,7 @@ def register_user(connection):
         INSERT INTO users (name, student_id, password, department, batch, gender, hometown, lifestyle_bio)
         VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         """
-        val = (name, student_id, password, department, batch, gender, hometown, lifestyle_bio)
+        val = (name, student_id, hashed_password, department, batch, gender, hometown, lifestyle_bio)
         
         cursor.execute(sql, val)
         connection.commit()
@@ -61,23 +92,26 @@ def register_user(connection):
 
 def login_user(connection):
     print("\n--- 🔐 User Login ---")
-    student_id = input("Enter your Student ID: ")
+    
+    # প্রথম ইনপুটেই ব্যাক করার অপশন
+    student_id = input("Enter your Student ID (or type 'b' to go back): ")
+    if student_id.strip().lower() == 'b':
+        return
+        
     password = input("Enter your Password: ")
+    
+    hashed_password = hash_password(password)
     
     try:
         cursor = connection.cursor()
-        # নির্দিষ্ট ফিল্ড ফেচ করছি যাতে ইনডেক্স বুঝতে সুবিধা হয়
         sql = "SELECT name, student_id, department, batch, gender, hometown, lifestyle_bio FROM users WHERE student_id = %s AND password = %s"
-        cursor.execute(sql, (student_id, password))
+        cursor.execute(sql, (student_id, hashed_password))
         
         user = cursor.fetchone()
         
         if user:
             print(f"\n[+] Login successful! Welcome back, {user[0]}.")
-          
-            
             user_dashboard(connection, user)
-            
         else:
             print("\n[-] Invalid Student ID or Password! Please try again.")
             
@@ -86,6 +120,7 @@ def login_user(connection):
     finally:
         if 'cursor' in locals() and cursor is not None:
             cursor.close()
+
 def show_matches(connection, current_user):
     print("\n--- 💖 Suggested Matches ---")
     
@@ -93,43 +128,53 @@ def show_matches(connection, current_user):
     user_gender = raw_gender.strip().lower()
     target_gender = "female" if user_gender == "male" else "male"
     
-    # সাব-মেনু: ফিল্টার অপশন
+    # ইউজারের নিজের বায়ো (AI Match এর জন্য লাগবে)
+    current_user_bio = str(current_user[6])
+    
     print("1. View ALL Matches")
     print("2. Filter by Home Town")
     print("3. Filter by Batch")
     print("4. Filter by Department")
     print("5. Filter by Batch AND Home Town")
+    print("6. 🧠 AI Match by Bio Similarity (Smart Match)")
+    print("7. ⬅️ Go Back")
     
-    filter_choice = input("Choose an option (1-5): ")
+    filter_choice = input("Choose an option (1-7): ")
     
-    # বেসিক SQL Query
+    # যদি ইউজার 7 চাপে, তবে সাথে সাথে ফাংশন থেকে বের হয়ে ড্যাশবোর্ডে চলে যাবে
+    if filter_choice == '7':
+        return
+    
     sql = "SELECT name, department, batch, hometown, lifestyle_bio FROM users WHERE LOWER(TRIM(gender)) = %s"
-    params = [target_gender] # প্যারামিটার লিস্ট
+    params = [target_gender]
+    
+    is_ai_match = False
     
     if filter_choice == '2':
         city = input("Enter Home Town to search (e.g., Noakhali): ")
         sql += " AND LOWER(TRIM(hometown)) = %s"
         params.append(city.strip().lower())
-        
     elif filter_choice == '3':
         batch_no = input("Enter Batch to search (e.g., 45): ")
         sql += " AND TRIM(batch) = %s"
         params.append(batch_no.strip())
-        
     elif filter_choice == '4':
         dept = input("Enter Department to search (e.g., SWE): ")
         sql += " AND LOWER(TRIM(department)) = %s"
         params.append(dept.strip().lower())
-        
     elif filter_choice == '5':
         batch_no = input("Enter Batch to search (e.g., 45): ")
         city = input("Enter Home Town to search (e.g., Noakhali): ")
-        # দুটোর জন্যই AND কন্ডিশন যোগ করছি
         sql += " AND TRIM(batch) = %s AND LOWER(TRIM(hometown)) = %s"
         params.extend([batch_no.strip(), city.strip().lower()])
-        
-    elif filter_choice != '1':
-        print("[-] Invalid choice. Showing all matches by default.")
+    elif filter_choice == '6':
+        is_ai_match = True
+        print("\n[🧠] Calculating AI Match Scores based on lifestyle bio...")
+    elif filter_choice == '1':
+        pass # View ALL Matches এর জন্য এক্সট্রা কোন কুয়েরি ফিল্টার লাগবে না
+    else:
+        print("\n[-] Invalid choice. Returning to Dashboard...")
+        return
         
     try:
         cursor = connection.cursor()
@@ -138,11 +183,33 @@ def show_matches(connection, current_user):
         matches = cursor.fetchall()
         
         if matches:
-            print(f"\nFound {len(matches)} potential match(es):\n")
-            for idx, match in enumerate(matches, 1):
-                print(f"[{idx}] Name: {match[0]} | Dept: {match[1]} | Batch: {match[2]} | Home Town: {match[3]}")
-                print(f"    Bio: {match[4]}")
-                print("-" * 30)
+            if is_ai_match:
+                # স্কোরের ভিত্তিতে ম্যাচগুলোকে সাজানো হচ্ছে (Highest Score First)
+                scored_matches = []
+                for match in matches:
+                    target_bio = match[4]
+                    score = calculate_match_score(current_user_bio, target_bio)
+                    scored_matches.append((score, match))
+                
+                # Sort descending by score
+                scored_matches.sort(key=lambda x: x[0], reverse=True)
+                
+                print(f"\nFound {len(scored_matches)} potential AI match(es):\n")
+                for idx, (score, match) in enumerate(scored_matches, 1):
+                    # শুধু 10% এর ওপর মিল থাকলেই ভালো ম্যাচ হিসেবে ধরব
+                    match_quality = "🔥 High Match" if score > 40 else "👍 Good Match" if score > 20 else "💡 Low Match"
+                    
+                    print(f"[{idx}] {match_quality} | Score: {score}%")
+                    print(f"    Name: {match[0]} | Dept: {match[1]} | Batch: {match[2]} | Home Town: {match[3]}")
+                    print(f"    Bio: {match[4]}")
+                    print("-" * 45)
+            else:
+                # রেগুলার ফিল্টার ভিউ
+                print(f"\nFound {len(matches)} potential match(es):\n")
+                for idx, match in enumerate(matches, 1):
+                    print(f"[{idx}] Name: {match[0]} | Dept: {match[1]} | Batch: {match[2]} | Home Town: {match[3]}")
+                    print(f"    Bio: {match[4]}")
+                    print("-" * 30)
         else:
             print("\nNo matches found with the given criteria. Check back later!")
             
@@ -156,7 +223,6 @@ def view_profile(connection, student_id):
     print("\n--- 👤 Your Profile ---")
     try:
         cursor = connection.cursor()
-        # ডাটাবেস থেকে ইউজারের আপডেট করা লেটেস্ট ডেটা নিয়ে আসছি
         sql = "SELECT name, student_id, department, batch, gender, hometown, lifestyle_bio FROM users WHERE student_id = %s"
         cursor.execute(sql, (student_id,))
         
@@ -179,8 +245,8 @@ def view_profile(connection, student_id):
     finally:
         if 'cursor' in locals() and cursor is not None:
             cursor.close()
+
 def update_profile(connection, current_user):
-    # current_user[1] হলো student_id (যেহেতু login এর সময় এটি ২য় পজিশনে ফেচ করা হয়েছিল)
     student_id = current_user[1] 
     
     print("\n--- 🛠️ Update Profile ---")
@@ -199,8 +265,9 @@ def update_profile(connection, current_user):
         
         if choice == '1':
             new_val = input("Enter new Password: ")
+            hashed_new_val = hash_password(new_val)
             sql = "UPDATE users SET password = %s WHERE student_id = %s"
-            cursor.execute(sql, (new_val, student_id))
+            cursor.execute(sql, (hashed_new_val, student_id))
             print("\n[+] Password updated successfully!")
             
         elif choice == '2':
@@ -210,9 +277,16 @@ def update_profile(connection, current_user):
             print("\n[+] Home Town updated successfully!")
             
         elif choice == '3':
-            new_val = input("Enter new Lifestyle Bio: ")
+            print("\nRe-enter your lifestyle details for a fresh AI match:")
+            sleep_habit = input("1. Sleep Schedule: ")
+            hobbies = input("2. Hobbies & Interests: ")
+            food_pref = input("3. Food Preferences: ")
+            career_goal = input("4. Future Goals: ")
+            
+            new_bio = f"Sleep: {sleep_habit} | Hobbies: {hobbies} | Food: {food_pref} | Goals: {career_goal}"
+            
             sql = "UPDATE users SET lifestyle_bio = %s WHERE student_id = %s"
-            cursor.execute(sql, (new_val, student_id))
+            cursor.execute(sql, (new_bio, student_id))
             print("\n[+] Lifestyle Bio updated successfully!")
             
         else:
@@ -226,8 +300,9 @@ def update_profile(connection, current_user):
     finally:
         if 'cursor' in locals() and cursor is not None:
             cursor.close()
+
 def user_dashboard(connection, current_user):
-    student_id = current_user[1] # ইউজারের আইডিটা আলাদা করে রাখলাম
+    student_id = current_user[1] 
     
     while True:
         print(f"\n=== 🏠 Welcome to your Dashboard, {current_user[0]} ===")
@@ -258,7 +333,6 @@ def main():
     db_connection = create_connection()
     
     if db_connection:
-        # মেনু-ড্রিভেন লুপ শুরু
         while True:
             print("\n--- Main Menu ---")
             print("1. Register ")
@@ -270,14 +344,15 @@ def main():
             if choice == '1':
                 register_user(db_connection)
             elif choice == '2':
-                login_user(db_connection)  # <-- এখানে লগইন ফাংশনটি বসানো হলো
+                login_user(db_connection) 
             elif choice == '3':
                 print("Thank you for using DIU Matrimony System. Goodbye!")
-                break  # লুপ ভেঙে বের হয়ে যাবে
+                break 
             else:
                 print("[-] ভুল ইনপুট! দয়া করে 1, 2, অথবা 3 নির্বাচন করুন।")
         
         db_connection.close()
         print("[+] Connection closed automatically.")
+
 if __name__ == "__main__":
-    main() 
+    main()
